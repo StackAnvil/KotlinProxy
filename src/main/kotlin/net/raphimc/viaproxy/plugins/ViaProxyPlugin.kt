@@ -76,9 +76,12 @@ abstract class ViaProxyPlugin {
 
     val depends: List<String>
         get() {
-            @Suppress("UNCHECKED_CAST")
-            val depends = this.viaProxyYaml.getOrDefault("depends", emptyList<String>()) as MutableList<String>
-            return Collections.unmodifiableList(depends)
+            val entries = viaProxyYaml["depends"] ?: return emptyList()
+            require(entries is List<*>) { "Plugin '$name' must list dependencies in 'depends'" }
+            return Collections.unmodifiableList(entries.map { dependency ->
+                require(dependency is String && dependency.isNotBlank()) { "Invalid dependency for plugin '$name'" }
+                dependency
+            })
         }
 
     val isEnabled: Boolean

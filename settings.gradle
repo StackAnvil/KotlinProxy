@@ -1,7 +1,21 @@
 pluginManagement {
     repositories {
+        maven {
+            url = "https://maven.wagyourtail.xyz/snapshots"
+            content {
+                includeGroup "xyz.wagyourtail.jvmdowngrader"
+            }
+        }
         mavenCentral()
         gradlePluginPortal()
+    }
+
+    resolutionStrategy {
+        eachPlugin {
+            if (requested.id.id == "xyz.wagyourtail.jvmdowngrader") {
+                useModule("xyz.wagyourtail.jvmdowngrader:gradle-plugin:${requested.version}")
+            }
+        }
     }
 }
 

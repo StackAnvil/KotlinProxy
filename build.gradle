@@ -1,3 +1,9 @@
+import xyz.wagyourtail.jvmdg.gradle.task.DowngradeJar
+
+buildscript {
+    configurations.classpath.resolutionStrategy.force "xyz.wagyourtail.jvmdowngrader:jvmdowngrader:${jvmdowngrader_version}"
+}
+
 plugins {
     id "java"
     id "org.jetbrains.kotlin.jvm" version "2.4.21"
@@ -6,7 +12,7 @@ plugins {
     id "base.fill-build-constants"
     id "viaproxy.publishing-conventions"
     id "net.raphimc.class-token-replacer" version "1.1.7"
-    id "xyz.wagyourtail.jvmdowngrader" version "2.0.1"
+    id "xyz.wagyourtail.jvmdowngrader" version "${jvmdowngrader_version}"
 }
 
 kotlin {
@@ -18,6 +24,12 @@ configurations {
 }
 
 repositories {
+    maven {
+        url = "https://maven.wagyourtail.xyz/snapshots"
+        content {
+            includeGroup "xyz.wagyourtail.jvmdowngrader"
+        }
+    }
     maven {
         name = "ViaVersion"
         url = "https://repo.viaversion.com"
@@ -72,11 +84,11 @@ repositories {
 }
 
 dependencies {
-    includeInJar "com.viaversion:viaversion-common:5.12.3-SNAPSHOT"
-    includeInJar "com.viaversion:viabackwards-common:5.12.3-SNAPSHOT"
-    includeInJar "com.viaversion:viarewind-common:4.2.1-SNAPSHOT"
-    includeInJar "net.raphimc:ViaLegacy:3.1.1-SNAPSHOT"
-    includeInJar "com.viaversion:viaaprilfools-common:4.2.4-SNAPSHOT"
+    includeInJar "com.viaversion:viaversion-common:5.12.3"
+    includeInJar "com.viaversion:viabackwards-common:5.12.3"
+    includeInJar "com.viaversion:viarewind-common:4.2.1"
+    includeInJar "net.raphimc:ViaLegacy:3.1.0"
+    includeInJar "com.viaversion:viaaprilfools-common:4.2.4"
     includeInJar "net.raphimc:ViaBedrock:0.0.32-20261030.114258-1"
 
     includeInJar "com.google.guava:guava:33.8.0-jre"
@@ -131,8 +143,8 @@ dependencies {
     includeInJar "gs.mclo:api:6.2.1"
     includeInJar "net.lenni0451:optconfig:1.1.1"
 
-    includeInJarJ8(compileOnly("xyz.wagyourtail.jvmdowngrader:jvmdowngrader:2.0.1"))
-    includeInJarJ8 "xyz.wagyourtail.jvmdowngrader:jvmdowngrader-java-api:2.0.1:downgraded-8"
+    includeInJarJ8(compileOnly("xyz.wagyourtail.jvmdowngrader:jvmdowngrader:${jvmdowngrader_version}"))
+    includeInJarJ8 "xyz.wagyourtail.jvmdowngrader:jvmdowngrader-java-api:${jvmdowngrader_version}:downgraded-8"
 }
 
 application {
@@ -163,7 +175,6 @@ downgradeJar {
     archiveClassifier = null
     archiveVersion = project.version + "+java8"
 }
-build.finalizedBy("downgradeJar")
 
 tasks.javadoc.enabled = false
 
@@ -180,6 +191,67 @@ tasks.register("checkNoJavaSources") {
     }
 }
 
+sourceSets {
+    smoke {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+    }
+}
+
+// Use the same Kotlin target and downgrader as the application. Neither plugin
+// artifact belongs in the directory uploaded to GitHub or copied into Docker.
+def probeJar = tasks.register("probeJar", Jar) {
+    archiveFileName = "probe.jar"
+    destinationDirectory = layout.buildDirectory.dir("smoke")
+    from sourceSets.smoke.output
+}
+def probeJava8Jar = tasks.register("probeJava8Jar", DowngradeJar) {
+    inputFile = probeJar.flatMap { it.archiveFile }
+    classpath = sourceSets.smoke.compileClasspath
+    archiveFileName = "probe-java8.jar"
+    destinationDirectory = layout.buildDirectory.dir("smoke")
+    downgradeTo = JavaVersion.VERSION_1_8
+}
+
+def checkPackage = { int jdk, app, plugin ->
+    tasks.register("smokeJava${jdk}", JavaExec) {
+        group = "verification"
+        description = "Start the packaged proxy with a plugin on Java ${jdk}."
+        javaLauncher = javaToolchains.launcherFor {
+            languageVersion = JavaLanguageVersion.of(jdk)
+        }
+        // A single executable JAR on the classpath runs its manifest entry point.
+        classpath = files(app.flatMap { it.archiveFile })
+        def probe = plugin.flatMap { it.archiveFile }
+        inputs.file(probe)
+        timeout = java.time.Duration.ofMinutes(1)
+        systemProperty "java.awt.headless", "true"
+        systemProperty "skipUpdateCheck", "true"
+        args "config", "viaproxy.yml"
+        doFirst {
+            // The first config start writes defaults and exits before binding a port.
+            def dir = java.nio.file.Files.createTempDirectory(temporaryDir.toPath(), "run-")
+            workingDir = dir.toFile()
+            environment "VP_RUN_DIR", workingDir.absolutePath
+            java.nio.file.Files.createDirectory(dir.resolve("plugins"))
+            java.nio.file.Files.copy(probe.get().asFile.toPath(), dir.resolve("plugins/probe.jar"))
+        }
+        doLast {
+            if (!new File(workingDir, "viaproxy.yml").length()) {
+                throw new GradleException("The proxy did not write its first configuration")
+            }
+            if (!new File(workingDir, "plugins/PackageProbe/disabled").isFile()) {
+                def failure = new File(workingDir, "plugins/PackageProbe/failure.log")
+                if (failure.isFile()) {
+                    throw new GradleException(failure.text)
+                }
+                throw new GradleException("The test plugin did not complete its lifecycle")
+            }
+        }
+    }
+}
+
+def smoke17 = checkPackage(17, tasks.named("jar"), probeJar)
+def smoke8 = checkPackage(8, tasks.named("downgradeJar"), probeJava8Jar)
 tasks.named("check") {
-    dependsOn("checkNoJavaSources")
+    dependsOn("checkNoJavaSources", smoke17, smoke8)
 }

@@ -17,7 +17,7 @@
  */
 package net.raphimc.viaproxy.injection.mixins
 
-import com.viaversion.viaversion.api.protocol.packet.PacketWrapper
+import com.viaversion.viaversion.api.protocol.remapper.PacketHandler
 import com.viaversion.viaversion.protocols.v1_19_3to1_19_4.packet.ServerboundPackets1_19_4
 import com.viaversion.viaversion.protocols.v1_20to1_20_2.Protocol1_20To1_20_2
 import com.viaversion.viaversion.protocols.v1_20to1_20_2.packet.ServerboundPackets1_20_2
@@ -25,18 +25,22 @@ import net.raphimc.viaproxy.ViaProxy
 import org.spongepowered.asm.mixin.Mixin
 import org.spongepowered.asm.mixin.injection.At
 import org.spongepowered.asm.mixin.injection.Inject
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable
 
 @Mixin(value = [Protocol1_20To1_20_2::class], remap = false)
 abstract class MixinProtocol1_20To1_20_2 {
 
     private companion object {
-        @Inject(method = ["lambda\$queueServerboundPacket\$12"], at = [At("HEAD")], cancellable = true)
+        // The compiler can renumber the lambda inside this factory in any ViaVersion build.
+        @Inject(method = ["queueServerboundPacket"], at = [At("RETURN")], cancellable = true)
         @JvmStatic
-        private fun dontQueueConfigPackets(packetType: ServerboundPackets1_20_2, wrapper: PacketWrapper, ci: CallbackInfo) {
-            if (ViaProxy.getConfig().shouldSkipConfigStatePacketQueue()) {
-                ci.cancel()
-                if (packetType == ServerboundPackets1_20_2.CUSTOM_PAYLOAD) {
+        private fun wrapConfigHandler(packetType: ServerboundPackets1_20_2, cir: CallbackInfoReturnable<PacketHandler>) {
+            val queue = cir.returnValue
+            cir.returnValue = PacketHandler { wrapper ->
+                // Protocols register before the config is loaded. Read the setting at packet time.
+                if (!ViaProxy.getConfig().shouldSkipConfigStatePacketQueue()) {
+                    queue.handle(wrapper)
+                } else if (packetType == ServerboundPackets1_20_2.CUSTOM_PAYLOAD) {
                     wrapper.setPacketType(ServerboundPackets1_19_4.CUSTOM_PAYLOAD)
                 } else if (packetType == ServerboundPackets1_20_2.KEEP_ALIVE) {
                     wrapper.setPacketType(ServerboundPackets1_19_4.KEEP_ALIVE)

@@ -1,0 +1,4 @@
+name: PackageProbe
+author: KotlinProxy
+version: "1"
+main: probe.PackageProbe

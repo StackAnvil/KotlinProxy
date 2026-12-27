@@ -1,8 +1,8 @@
 # KotlinProxy
 
-KotlinProxy is a standalone Minecraft proxy that lets players join servers running
-almost any Minecraft version, from Classic to the latest release. It is a Kotlin
-rewrite of [ViaProxy](https://github.com/ViaVersion/ViaProxy) and uses
+KotlinProxy is a standalone Minecraft proxy that lets players join servers on
+different Minecraft versions. The current build supports Java Edition servers
+through 26.3. This Kotlin rewrite of [ViaProxy](https://github.com/ViaVersion/ViaProxy) uses
 [SpongePowered Mixin](https://github.com/SpongePowered/Mixin) for runtime patches.
 
 ## Features
@@ -32,11 +32,13 @@ java -jar KotlinProxy.jar config <config file>
 java -jar KotlinProxy.jar cli --help
 ```
 
-A small CLI session that forwards a 1.8 client to a 26.3 server:
+For a local test, start a 26.3 server in offline mode on the loopback address.
+Start the proxy with the following command and connect a 1.8 client to
+`127.0.0.1:25568`. Keep both services local for this test.
 
 ```text
 java -jar KotlinProxy.jar cli \
-  --bind-address 0.0.0.0:25568 \
+  --bind-address 127.0.0.1:25568 \
   --target-address 127.0.0.1:25565 \
   --target-version 26.3 \
   --auth-method NONE \
@@ -59,6 +61,9 @@ its plugin entry point.
 
 ## Building
 
+Run Gradle with JDK 25. The build uses Java 17 and Java 8 toolchains to test
+both packages. Gradle can download missing toolchains on the first build.
+
 ```text
 ./gradlew build
 ```
@@ -66,6 +71,15 @@ its plugin entry point.
 The build produces `build/libs/KotlinProxy-<version>.jar` and
 `build/libs/KotlinProxy-<version>+java8.jar`, a variant downgraded to Java 8
 bytecode. Both variants apply the same mixins.
+
+Run `./gradlew smokeJava17 smokeJava8` to repeat the package checks. Each
+check starts the JAR in a temporary directory, loads a test plugin, exercises
+packet handling and verifies that the proxy wrote its first configuration.
+
+To build the image from the same files, run `docker build -t kotlinproxy .`
+after a clean build. The image uses the regular JAR and Java 25. On the first
+start, it writes `viaproxy.yml` to `/app/run` and exits. Mount a writable
+directory there, edit the configuration and restart the container.
 
 ## Differences from ViaProxy
 
