@@ -1,0 +1,9 @@
+.git
+.gradle
+.kotlin
+buildSrc
+build/distributions
+build/tmp
+build/libs/*java8.jar
+build/libs/*-sources.jar
+build/libs/*-javadoc.jar

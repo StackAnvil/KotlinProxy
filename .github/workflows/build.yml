@@ -1,5 +1,13 @@
 name: "Build"
-on: ["push", "pull_request", "workflow_dispatch"]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      publish_image:
+        description: "Publish the Docker image after the package checks"
+        type: boolean
+        default: false
 
 permissions:
   contents: "read"
@@ -21,7 +29,10 @@ jobs:
         uses: "actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880" # v6.3.0
         with:
           distribution: "temurin"
-          java-version: 25
+          java-version: |
+            8
+            17
+            25
           check-latest: true
       - name: "Build with Gradle"
         run: "./gradlew build --stacktrace"
@@ -31,3 +42,11 @@ jobs:
           name: "Artifacts"
           path: "build/libs/"
           if-no-files-found: "error"
+
+  container:
+    needs: build
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_image))
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/build-docker.yml
